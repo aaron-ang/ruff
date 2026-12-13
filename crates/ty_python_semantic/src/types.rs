@@ -3078,6 +3078,36 @@ impl<'db> Type<'db> {
         }
     }
 
+    /// Returns the type arguments if this type is an instance of the generic `known_class`.
+    ///
+    /// For example, `list[int]` with [`KnownClass::List`] returns `[int]`, and
+    /// `dict[str, int]` with [`KnownClass::Dict`] returns `[str, int]`. Returns `None` if the
+    /// type is not a specialized instance of `known_class`, including for its subclasses.
+    pub fn known_class_type_arguments(
+        &self,
+        db: &'db dyn Db,
+        env: &ProgramEnvironment<'db>,
+        known_class: KnownClass,
+    ) -> Option<&'db [Type<'db>]> {
+        self.known_specialization(db, env, known_class)
+            .map(|specialization| specialization.types(db))
+    }
+
+    /// Returns the element types if this type is an instance of a fixed-length tuple.
+    ///
+    /// For example, `tuple[int, str]` returns `[int, str]` and `tuple[()]` returns `[]`.
+    /// Returns `None` for variable-length tuples such as `tuple[int, ...]` and for non-tuple
+    /// types. Subclasses of a fixed-length tuple return the elements of that tuple.
+    pub fn fixed_length_tuple_elements(
+        &self,
+        db: &'db dyn Db,
+        env: &ProgramEnvironment<'db>,
+    ) -> Option<Vec<Type<'db>>> {
+        let spec = self.tuple_instance_spec(db, env)?;
+        let tuple = spec.as_fixed_length()?;
+        Some(tuple.all_elements().to_vec())
+    }
+
     /// If the type is a specialized instance of the given `KnownClass`, returns the specialization.
     fn known_specialization(
         &self,

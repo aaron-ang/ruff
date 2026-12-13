@@ -1302,3 +1302,68 @@ type H[T] = G[T]
         "Divergent",
     );
 }
+
+#[test]
+fn public_type_argument_accessors() -> anyhow::Result<()> {
+    let mut db = setup_db();
+    db.write_dedented(
+        "/src/containers.pyi",
+        "
+        class Numbers(list[int]): ...
+        class Pair(tuple[int, str]): ...
+
+        numbers: list[int]
+        counts: dict[str, list[float]]
+        pair: tuple[int, str]
+        empty: tuple[()]
+        many: tuple[int, ...]
+        subclass: Numbers
+        pair_subclass: Pair
+        ",
+    )?;
+    let file = system_path_to_file(&db, "/src/containers.pyi")?;
+    let env = db.program_environment();
+    let file = ProgramFile::new(&db, file, env.program(&db));
+    let symbol = |name: &str| global_symbol(&db, file, name).place.expect_type();
+    let display = |types: &[Type]| {
+        types
+            .iter()
+            .map(|ty| ty.display(&db, &env).to_string())
+            .collect::<Vec<_>>()
+    };
+
+    let numbers = symbol("numbers").known_class_type_arguments(&db, &env, KnownClass::List);
+    assert_eq!(numbers.map(display), Some(vec!["int".to_string()]));
+    let counts = symbol("counts").known_class_type_arguments(&db, &env, KnownClass::Dict);
+    assert_eq!(
+        counts.map(display),
+        Some(vec!["str".to_string(), "list[float]".to_string()])
+    );
+    assert_eq!(
+        symbol("numbers").known_class_type_arguments(&db, &env, KnownClass::Dict),
+        None
+    );
+    assert_eq!(
+        symbol("subclass").known_class_type_arguments(&db, &env, KnownClass::List),
+        None
+    );
+
+    let pair = symbol("pair").fixed_length_tuple_elements(&db, &env);
+    assert_eq!(
+        pair.as_deref().map(display),
+        Some(vec!["int".to_string(), "str".to_string()])
+    );
+    let empty = symbol("empty").fixed_length_tuple_elements(&db, &env);
+    assert_eq!(empty.as_deref().map(display), Some(vec![]));
+    assert_eq!(symbol("many").fixed_length_tuple_elements(&db, &env), None);
+    assert_eq!(
+        symbol("numbers").fixed_length_tuple_elements(&db, &env),
+        None
+    );
+    let pair_subclass = symbol("pair_subclass").fixed_length_tuple_elements(&db, &env);
+    assert_eq!(
+        pair_subclass.as_deref().map(display),
+        Some(vec!["int".to_string(), "str".to_string()])
+    );
+    Ok(())
+}
