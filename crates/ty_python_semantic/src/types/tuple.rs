@@ -911,23 +911,7 @@ fn to_class_type_cycle_initial<'db>(
 }
 
 /// A tuple spec describes the contents of a tuple type, which might be fixed- or variable-length.
-pub(crate) type TupleSpec<'db> = Tuple<Type<'db>, VariableSegment<'db>>;
-
-/// The element types of a tuple instance, in positional order.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TupleElements<'db> {
-    /// A fixed sequence of elements, including the empty tuple.
-    Fixed(Vec<Type<'db>>),
-    /// A repeated element type between two fixed sequences, either of which can be empty.
-    Variable {
-        /// Elements before the repeated portion.
-        prefix: Vec<Type<'db>>,
-        /// The type of each of the zero or more repeated elements.
-        element: Type<'db>,
-        /// Elements after the repeated portion.
-        suffix: Vec<Type<'db>>,
-    },
-}
+pub type TupleSpec<'db> = Tuple<Type<'db>, VariableSegment<'db>>;
 
 /// The variable-length portion of a [`TupleSpec`].
 ///
@@ -1014,7 +998,8 @@ impl<T> FixedLengthTuple<T> {
         self.0
     }
 
-    pub(crate) fn all_elements(&self) -> &[T] {
+    /// Returns the elements in positional order.
+    pub fn all_elements(&self) -> &[T] {
         &self.0
     }
 
@@ -1195,14 +1180,16 @@ impl<T, V> VariableLengthTuple<T, V> {
         }
     }
 
-    pub(crate) fn variable(&self) -> V
+    /// Returns the variable-length segment between the prefix and suffix.
+    pub fn variable(&self) -> V
     where
         V: Copy,
     {
         self.variable_segment
     }
 
-    pub(crate) fn prefix_elements(&self) -> &[T] {
+    /// Returns the fixed elements before the variable-length segment.
+    pub fn prefix_elements(&self) -> &[T] {
         &self.fixed_elements[..self.prefix_len]
     }
 
@@ -1213,7 +1200,8 @@ impl<T, V> VariableLengthTuple<T, V> {
         self.prefix_elements().iter().copied()
     }
 
-    pub(crate) fn suffix_elements(&self) -> &[T] {
+    /// Returns the fixed elements after the variable-length segment.
+    pub fn suffix_elements(&self) -> &[T] {
         &self.fixed_elements[self.prefix_len..]
     }
 
@@ -2297,7 +2285,9 @@ impl<'db> PyIndex<'db> for &VariableLengthTuple<Type<'db>, VariableSegment<'db>>
 /// types, use [`TupleSpec`], which defines some additional type-specific methods.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, get_size2::GetSize, salsa::SalsaValue)]
 pub enum Tuple<T, V = T> {
+    /// A tuple with a known number of elements.
     Fixed(FixedLengthTuple<T>),
+    /// A tuple with a variable-length segment and optional fixed elements on either side.
     Variable(VariableLengthTuple<T, V>),
 }
 

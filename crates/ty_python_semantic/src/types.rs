@@ -104,8 +104,7 @@ use crate::types::newtype::NewType;
 use crate::types::signatures::{CallableSignature, ConcatenateTail, walk_signature};
 pub(crate) use crate::types::signatures::{Parameter, Parameters};
 use crate::types::special_form::TypeQualifier;
-pub use crate::types::tuple::TupleElements;
-use crate::types::tuple::TupleSpec;
+pub use crate::types::tuple::{TupleSpec, VariableSegment};
 pub use crate::types::type_alias::TypeAliasType;
 pub use crate::types::type_form::TypeFormType;
 pub(crate) use crate::types::typed_dict::TypedDictType;
@@ -3094,30 +3093,6 @@ impl<'db> Type<'db> {
             .map(|specialization| specialization.types(db))
     }
 
-    /// Returns the element types of a tuple instance, including tuple subclasses.
-    ///
-    /// `tuple[int, str]` has two fixed elements. In `tuple[int, *tuple[str, ...], bytes]`,
-    /// the repeated `str` has an `int` prefix and a `bytes` suffix. Both are empty for
-    /// `tuple[str, ...]`.
-    ///
-    /// Returns `None` for non-tuples and tuples with an unresolved `TypeVarTuple`,
-    /// whose elements may have different types.
-    pub fn tuple_elements(
-        &self,
-        db: &'db dyn Db,
-        env: &ProgramEnvironment<'db>,
-    ) -> Option<TupleElements<'db>> {
-        let spec = self.tuple_instance_spec(db, env)?;
-        match spec.as_ref() {
-            TupleSpec::Fixed(tuple) => Some(TupleElements::Fixed(tuple.all_elements().to_vec())),
-            TupleSpec::Variable(tuple) => Some(TupleElements::Variable {
-                element: tuple.variable().homogeneous_type()?,
-                prefix: tuple.prefix_elements().to_vec(),
-                suffix: tuple.suffix_elements().to_vec(),
-            }),
-        }
-    }
-
     /// If the type is a specialized instance of the given `KnownClass`, returns the specialization.
     fn known_specialization(
         &self,
@@ -3261,11 +3236,15 @@ impl<'db> Type<'db> {
         self.materialize(db, materialization_kind, &ApplyTypeMappingVisitor::new(env))
     }
 
-    /// If this type is an instance type where the class has a tuple spec, returns the tuple spec.
+    /// Returns the [tuple specification](TupleSpec) for a tuple instance or subclass.
     ///
-    /// I.e., for the type `tuple[int, str]`, this will return the tuple spec `[int, str]`.
-    /// For a subclass of `tuple[int, str]`, it will return the same tuple spec.
-    fn tuple_instance_spec(
+    /// A subclass of `tuple[int, str]` has the same two fixed positions as its base.
+    /// For `tuple[int, *tuple[str, ...], bytes]`, the specification preserves the fixed
+    /// prefix and suffix around the repeated `str`. An unresolved `*Ts` remains a
+    /// [type variable tuple](VariableSegment::TypeVarTuple).
+    ///
+    /// Returns `None` if the type has no tuple specification.
+    pub fn tuple_instance_spec(
         &self,
         db: &'db dyn Db,
         env: &ProgramEnvironment<'db>,

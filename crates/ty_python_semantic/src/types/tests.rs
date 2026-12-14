@@ -1350,37 +1350,42 @@ fn public_type_argument_accessors() -> anyhow::Result<()> {
         None
     );
 
-    let elements = |name: &str| symbol(name).tuple_elements(&db, &env);
+    let spec = |name: &str| symbol(name).tuple_instance_spec(&db, &env);
     let int = KnownClass::Int.to_instance(&db, &env);
     let str_type = KnownClass::Str.to_instance(&db, &env);
     let bytes = KnownClass::Bytes.to_instance(&db, &env);
-    let pair = TupleElements::Fixed(vec![int, str_type]);
-    assert_eq!(elements("pair"), Some(pair.clone()));
-    assert_eq!(elements("pair_subclass"), Some(pair));
-    assert_eq!(elements("empty"), Some(TupleElements::Fixed(vec![])));
-    assert_eq!(
-        elements("many"),
-        Some(TupleElements::Variable {
-            prefix: vec![],
-            element: int,
-            suffix: vec![],
-        })
-    );
-    assert_eq!(
-        elements("mixed"),
-        Some(TupleElements::Variable {
-            prefix: vec![int],
-            element: str_type,
-            suffix: vec![bytes],
-        })
-    );
-    assert_eq!(elements("numbers"), None);
+    for (name, expected) in [
+        ("pair", &[int, str_type][..]),
+        ("pair_subclass", &[int, str_type][..]),
+        ("empty", &[][..]),
+    ] {
+        let tuple_spec = spec(name);
+        let Some(TupleSpec::Fixed(tuple)) = tuple_spec.as_deref() else {
+            panic!("Expected a fixed-length tuple for {name}");
+        };
+        assert_eq!(tuple.all_elements(), expected);
+    }
+    for (name, prefix, element, suffix) in [
+        ("many", &[][..], int, &[][..]),
+        ("mixed", &[int][..], str_type, &[bytes][..]),
+    ] {
+        let tuple_spec = spec(name);
+        let Some(TupleSpec::Variable(tuple)) = tuple_spec.as_deref() else {
+            panic!("Expected a variable-length tuple for {name}");
+        };
+        assert_eq!(tuple.prefix_elements(), prefix);
+        assert_eq!(tuple.variable(), VariableSegment::Homogeneous(element));
+        assert_eq!(tuple.suffix_elements(), suffix);
+    }
+    assert_eq!(spec("numbers"), None);
 
     let Type::KnownInstance(KnownInstanceType::TypeAliasType(alias)) = symbol("Packed") else {
         panic!("Expected Packed to be a type alias");
     };
     let packed = alias.raw_value_type(&db);
-    assert!(packed.tuple_instance_spec(&db, &env).is_some());
-    assert_eq!(packed.tuple_elements(&db, &env), None);
+    assert!(matches!(
+        packed.tuple_instance_spec(&db, &env).as_deref(),
+        Some(TupleSpec::Variable(tuple)) if matches!(tuple.variable(), VariableSegment::TypeVarTuple(_))
+    ));
     Ok(())
 }
