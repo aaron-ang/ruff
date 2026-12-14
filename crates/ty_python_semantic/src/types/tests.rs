@@ -1317,6 +1317,8 @@ fn public_type_argument_accessors() -> anyhow::Result<()> {
         pair: tuple[int, str]
         empty: tuple[()]
         many: tuple[int, ...]
+        mixed: tuple[int, *tuple[str, ...], bytes]
+        type Packed[*Ts] = tuple[*Ts]
         subclass: Numbers
         pair_subclass: Pair
         ",
@@ -1348,22 +1350,37 @@ fn public_type_argument_accessors() -> anyhow::Result<()> {
         None
     );
 
-    let pair = symbol("pair").fixed_length_tuple_elements(&db, &env);
+    let elements = |name: &str| symbol(name).tuple_elements(&db, &env);
+    let int = KnownClass::Int.to_instance(&db, &env);
+    let str_type = KnownClass::Str.to_instance(&db, &env);
+    let bytes = KnownClass::Bytes.to_instance(&db, &env);
+    let pair = TupleElements::Fixed(vec![int, str_type]);
+    assert_eq!(elements("pair"), Some(pair.clone()));
+    assert_eq!(elements("pair_subclass"), Some(pair));
+    assert_eq!(elements("empty"), Some(TupleElements::Fixed(vec![])));
     assert_eq!(
-        pair.as_deref().map(display),
-        Some(vec!["int".to_string(), "str".to_string()])
+        elements("many"),
+        Some(TupleElements::Variable {
+            prefix: vec![],
+            element: int,
+            suffix: vec![],
+        })
     );
-    let empty = symbol("empty").fixed_length_tuple_elements(&db, &env);
-    assert_eq!(empty.as_deref().map(display), Some(vec![]));
-    assert_eq!(symbol("many").fixed_length_tuple_elements(&db, &env), None);
     assert_eq!(
-        symbol("numbers").fixed_length_tuple_elements(&db, &env),
-        None
+        elements("mixed"),
+        Some(TupleElements::Variable {
+            prefix: vec![int],
+            element: str_type,
+            suffix: vec![bytes],
+        })
     );
-    let pair_subclass = symbol("pair_subclass").fixed_length_tuple_elements(&db, &env);
-    assert_eq!(
-        pair_subclass.as_deref().map(display),
-        Some(vec!["int".to_string(), "str".to_string()])
-    );
+    assert_eq!(elements("numbers"), None);
+
+    let Type::KnownInstance(KnownInstanceType::TypeAliasType(alias)) = symbol("Packed") else {
+        panic!("Expected Packed to be a type alias");
+    };
+    let packed = alias.raw_value_type(&db);
+    assert!(packed.tuple_instance_spec(&db, &env).is_some());
+    assert_eq!(packed.tuple_elements(&db, &env), None);
     Ok(())
 }

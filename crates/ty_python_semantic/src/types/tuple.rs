@@ -913,6 +913,22 @@ fn to_class_type_cycle_initial<'db>(
 /// A tuple spec describes the contents of a tuple type, which might be fixed- or variable-length.
 pub(crate) type TupleSpec<'db> = Tuple<Type<'db>, VariableSegment<'db>>;
 
+/// The element types of a tuple instance, in positional order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TupleElements<'db> {
+    /// A fixed sequence of elements, including the empty tuple.
+    Fixed(Vec<Type<'db>>),
+    /// A repeated element type between two fixed sequences, either of which can be empty.
+    Variable {
+        /// Elements before the repeated portion.
+        prefix: Vec<Type<'db>>,
+        /// The type of each of the zero or more repeated elements.
+        element: Type<'db>,
+        /// Elements after the repeated portion.
+        suffix: Vec<Type<'db>>,
+    },
+}
+
 /// The variable-length portion of a [`TupleSpec`].
 ///
 /// For example, `tuple[str, *tuple[int, ...], bytes]` has a homogeneous `int` segment, while

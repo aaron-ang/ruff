@@ -104,6 +104,7 @@ use crate::types::newtype::NewType;
 use crate::types::signatures::{CallableSignature, ConcatenateTail, walk_signature};
 pub(crate) use crate::types::signatures::{Parameter, Parameters};
 use crate::types::special_form::TypeQualifier;
+pub use crate::types::tuple::TupleElements;
 use crate::types::tuple::TupleSpec;
 pub use crate::types::type_alias::TypeAliasType;
 pub use crate::types::type_form::TypeFormType;
@@ -3093,19 +3094,28 @@ impl<'db> Type<'db> {
             .map(|specialization| specialization.types(db))
     }
 
-    /// Returns the element types if this type is an instance of a fixed-length tuple.
+    /// Returns the element types of a tuple instance, including tuple subclasses.
     ///
-    /// For example, `tuple[int, str]` returns `[int, str]` and `tuple[()]` returns `[]`.
-    /// Returns `None` for variable-length tuples such as `tuple[int, ...]` and for non-tuple
-    /// types. Subclasses of a fixed-length tuple return the elements of that tuple.
-    pub fn fixed_length_tuple_elements(
+    /// `tuple[int, str]` has two fixed elements. In `tuple[int, *tuple[str, ...], bytes]`,
+    /// the repeated `str` has an `int` prefix and a `bytes` suffix. Both are empty for
+    /// `tuple[str, ...]`.
+    ///
+    /// Returns `None` for non-tuples and tuples with an unresolved `TypeVarTuple`,
+    /// whose elements may have different types.
+    pub fn tuple_elements(
         &self,
         db: &'db dyn Db,
         env: &ProgramEnvironment<'db>,
-    ) -> Option<Vec<Type<'db>>> {
+    ) -> Option<TupleElements<'db>> {
         let spec = self.tuple_instance_spec(db, env)?;
-        let tuple = spec.as_fixed_length()?;
-        Some(tuple.all_elements().to_vec())
+        match spec.as_ref() {
+            TupleSpec::Fixed(tuple) => Some(TupleElements::Fixed(tuple.all_elements().to_vec())),
+            TupleSpec::Variable(tuple) => Some(TupleElements::Variable {
+                element: tuple.variable().homogeneous_type()?,
+                prefix: tuple.prefix_elements().to_vec(),
+                suffix: tuple.suffix_elements().to_vec(),
+            }),
+        }
     }
 
     /// If the type is a specialized instance of the given `KnownClass`, returns the specialization.
